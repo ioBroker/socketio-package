@@ -66,6 +66,9 @@ You can set the option *Force Web-Sockets* to force using only web-sockets trans
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+- (@Brainbug01) Fixed: a socket.io login with `?user=…&pass=…` did not set the permissions and the secure flag of the socket. If the browser also sent a session cookie without a logged-in user (e.g. with basic authentication of the web adapter) or of an expired session, every command failed with `No permission for ""`. The password is no longer logged, not even partially
+
 ### 8.1.3 (2026-10-13)
 - (@GermanBluefox) `start()` throws a clear error if socket.io 3.x/4.x is given instead of 2.x, instead of crashing later with "socketClass is not a constructor" (see ioBroker.socketio#302)
 

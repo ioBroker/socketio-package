@@ -329,6 +329,41 @@ describe('integration', function () {
             ok(adapter.logs.debug.includes('Logged in: admin'), `got: ${JSON.stringify(adapter.logs.debug)}`);
         });
 
+        it('lets a user log in with name and password while the browser still sends an expired session', async () => {
+            const { port } = await startServer({ auth: true }, { auth: true });
+
+            // a browser that was logged in before keeps the signed cookie of a session the store forgot
+            const client = await connect(port, {
+                query: { user: 'admin', pass: 'secret' },
+                cookie: signSessionCookie('expired-session', SECRET),
+            });
+
+            // the session cookie must not win over the credentials: its session is gone, so the socket would
+            // end up with an empty ACL and every command would fail with `No permission for ""`
+            const [error, acl] = await client.emit('getUserPermissions');
+            strictEqual(error, null);
+            strictEqual(acl.user, 'system.user.admin');
+        });
+
+        it('lets a user log in with name and password while the browser sends a session without a logged-in user', async () => {
+            const { port, store, adapter } = await startServer({ auth: true }, { auth: true });
+            // the web adapter saves a session for every request (`saveUninitialized`), also for one that
+            // did not log in (yet), e.g. a browser with basic authentication: the session has no `passport`
+            const session = createSession('admin');
+            delete session.passport;
+            store.sessions['anonymous-session'] = session;
+            adapter.sessions['anonymous-session'] = session;
+
+            const client = await connect(port, {
+                query: { user: 'admin', pass: 'secret' },
+                cookie: signSessionCookie('anonymous-session', SECRET),
+            });
+
+            const [error, acl] = await client.emit('getUserPermissions');
+            strictEqual(error, null);
+            strictEqual(acl.user, 'system.user.admin');
+        });
+
         it('rejects a wrong password with an error package', async () => {
             const { port, adapter } = await startServer({ auth: true }, { auth: true });
 
