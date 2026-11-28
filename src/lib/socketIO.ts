@@ -98,30 +98,22 @@ export class SocketIO extends SocketCommon {
                         this.adapter.log.error(`socket.io [use] ${err || 'User not found'}`);
                         socketIo.disconnect();
                     } else {
-                        socketIo._secure = true;
-                        void this.adapter.calculatePermissions(
-                            `system.user.${user}`,
-                            SocketCommands.COMMANDS_PERMISSIONS as CommandsPermissionsObject,
-                            (acl: SocketACL): void => {
-                                const address = this.__getClientAddress(socket as unknown as WebSocketClient);
-                                socketIo._acl = SocketCommon._mergeACLs(
-                                    address.address,
-                                    acl,
-                                    this.settings.whiteListSettings,
-                                );
-                                next();
-                            },
-                        );
+                        this.#grantPermissions(socketIo, user, next);
                     }
                 });
             } else {
                 void this.adapter.checkPassword(
                     socketIo.request._query.user,
                     socketIo.request._query.pass,
-                    (res: boolean): void => {
+                    (res: boolean, userId?: string): void => {
                         if (res) {
                             this.adapter.log.debug(`Logged in: ${socketIo.request._query.user}`);
-                            next();
+                            // The ACL must be set here: without it `SocketCommon._initSocket` resolves the user
+                            // a second time with `__getUserFromSocket`, where a session cookie of the browser
+                            // wins over the credentials. If that session is gone, the socket ends up with an
+                            // empty ACL and every command fails with `No permission for ""`.
+                            // `checkPassword` reports the ID it resolved the name to (it also accepts the display name)
+                            this.#grantPermissions(socketIo, userId || socketIo.request._query.user, next);
                         } else {
                             this.adapter.log.warn(`Invalid password or user name: ${socketIo.request._query.user}`);
                             socketIo.emit(SocketCommon.COMMAND_RE_AUTHENTICATE);
@@ -131,6 +123,28 @@ export class SocketIO extends SocketCommon {
                 );
             }
         });
+    }
+
+    /**
+     * Marks an authenticated socket as secure, calculates the permissions of its user, merges them with
+     * the whitelist of the client address and lets the handshake continue.
+     *
+     * @param socketIo The socket that was authenticated.
+     * @param user Name or ID of the user, with or without the `system.user.` prefix.
+     * @param next Continuation of the socket.io middleware chain.
+     */
+    #grantPermissions(socketIo: SocketIoExtended, user: string, next: (err?: Error) => void): void {
+        const userId = user.startsWith('system.user.') ? user : `system.user.${user}`;
+        socketIo._secure = true;
+        void this.adapter.calculatePermissions(
+            userId,
+            SocketCommands.COMMANDS_PERMISSIONS as CommandsPermissionsObject,
+            (acl: SocketACL): void => {
+                const address = this.__getClientAddress(socketIo as unknown as WebSocketClient);
+                socketIo._acl = SocketCommon._mergeACLs(address.address, acl, this.settings.whiteListSettings);
+                next();
+            },
+        );
     }
 
     /**
@@ -251,9 +265,7 @@ export class SocketIO extends SocketCommon {
                                 this.adapter.log.warn('[_getUserFromSocket] Invalid callback');
                             }
                         } else {
-                            this.adapter.log.warn(
-                                `Invalid password or user name: ${user}, ${pass[0]}***(${pass.length})`,
-                            );
+                            this.adapter.log.warn(`Invalid password or user name: ${user}`);
                             if (typeof callback === 'function') {
                                 callback('unknown user_');
                             } else {

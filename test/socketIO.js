@@ -12,7 +12,7 @@
 
 const path = require('node:path');
 const { existsSync } = require('node:fs');
-const { ok, strictEqual, deepStrictEqual, throws, match } = require('node:assert');
+const { ok, strictEqual, deepStrictEqual, throws } = require('node:assert');
 
 const { SocketIO } = require('../build');
 const { SocketCommon } = require('@iobroker/socket-classes');
@@ -345,7 +345,8 @@ describe('SocketIO', () => {
 
                 deepStrictEqual(await getUser(io, socket), ['unknown user_']);
                 strictEqual(adapter.logs.warn.length, 1);
-                match(adapter.logs.warn[0], /^Invalid password or user name: admin, w\*\*\*\(5\)$/);
+                // not even a part of the password (like its first character or its length) may be logged
+                deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin']);
             });
 
             it('needs both halves of the credentials', async () => {
@@ -669,8 +670,80 @@ describe('SocketIO', () => {
 
                 strictEqual(await runMiddleware(middleware, socket), undefined);
                 ok(adapter.logs.debug.includes('Logged in: admin'));
-                // the permissions of this socket are computed later, by `SocketCommon._initSocket`
-                strictEqual(socket._acl, undefined);
+                // the permissions must be there before `SocketCommon._initSocket` runs: without an ACL it
+                // resolves the user again, and a stale session cookie would leave the socket without rights
+                strictEqual(socket._secure, true, 'an authenticated socket must be marked secure');
+                strictEqual(socket._acl.user, 'system.user.admin');
+                deepStrictEqual(socket.emittedNames(), []);
+            });
+
+            it('computes the permissions of the user ID that checkPassword resolved', async () => {
+                const requested = [];
+                const { middleware } = createAuthenticated({
+                    adapterOverrides: {
+                        // like js-controller: the display name is resolved to the ID of the user object
+                        checkPassword: (_user, _pass, cb) => setImmediate(() => cb(true, 'system.user.max')),
+                        calculatePermissions: (user, _commands, cb) => {
+                            requested.push(user);
+                            setImmediate(() => cb(createAcl(user)));
+                        },
+                    },
+                });
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    request: { _query: { user: 'Max Mustermann', pass: 'secret' } },
+                });
+
+                strictEqual(await runMiddleware(middleware, socket), undefined);
+                deepStrictEqual(requested, ['system.user.max']);
+                strictEqual(socket._acl.user, 'system.user.max');
+            });
+
+            it('does not prefix a user name that already is a user ID', async () => {
+                const requested = [];
+                const { middleware } = createAuthenticated({
+                    adapterOverrides: {
+                        // an adapter that does not report the resolved ID
+                        checkPassword: (_user, _pass, cb) => setImmediate(() => cb(true)),
+                        calculatePermissions: (user, _commands, cb) => {
+                            requested.push(user);
+                            setImmediate(() => cb(createAcl(user)));
+                        },
+                    },
+                });
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    request: { _query: { user: 'system.user.admin', pass: 'secret' } },
+                });
+
+                strictEqual(await runMiddleware(middleware, socket), undefined);
+                deepStrictEqual(requested, ['system.user.admin']);
+                strictEqual(socket._secure, true);
+            });
+
+            it('narrows the permissions of a password login down to the whitelist as well', async () => {
+                const { middleware } = createAuthenticated({
+                    settings: {
+                        whiteListSettings: {
+                            '127.0.0.1': {
+                                user: 'user',
+                                object: { read: true, list: true, write: false, delete: false },
+                                state: { read: true, list: true, write: false, create: false, delete: false },
+                                file: { read: true, list: true, write: false, create: false, delete: false },
+                            },
+                        },
+                    },
+                });
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    handshake: { address: '127.0.0.1' },
+                    request: { _query: { user: 'admin', pass: 'secret' } },
+                });
+
+                await runMiddleware(middleware, socket);
+
+                strictEqual(socket._acl.user, 'system.user.user', 'the whitelist replaces the user');
+                strictEqual(socket._acl.state.write, false);
             });
 
             it('answers a wrong password with an error package', async () => {
