@@ -12,6 +12,25 @@ import type { SocketIO as WebSocketServer } from '@iobroker/ws-server';
 
 import { type Server, SocketIO } from './socketIO';
 
+type Settings = SocketSettings & {
+    /** Interval in ms between the pings of the server (default 120000) */
+    pingInterval?: number | string;
+    /** Time in ms to wait for the pong before the connection is closed (default 30000) */
+    pingTimeout?: number | string;
+};
+
+/** Smallest accepted ping value in ms, so that a too small value does not cause permanent reconnects */
+const MIN_PING_MS = 1000;
+
+/** Convert a setting into milliseconds or use the default if not set or invalid */
+function toMs(value: number | string | undefined, defaultValue: number): number {
+    const ms = parseInt(value as string, 10);
+    if (Number.isFinite(ms) && ms > 0) {
+        return Math.max(ms, MIN_PING_MS);
+    }
+    return defaultValue;
+}
+
 /**
  * Socket wrapper class for ioBroker web server.
  * This class wraps the SocketIO instance and provides methods for interacting
@@ -35,7 +54,7 @@ export class Socket {
      */
     constructor(
         server: Server,
-        settings: SocketSettings,
+        settings: Settings,
         adapter: ioBroker.Adapter,
         store: Store,
         checkUser?: (
@@ -52,8 +71,8 @@ export class Socket {
         this.ioServer = new SocketIO(settings, adapter);
 
         const socketOptions: SocketIoOptions = {
-            pingInterval: 120000,
-            pingTimeout: 30000,
+            pingInterval: toMs(settings.pingInterval, 120000),
+            pingTimeout: toMs(settings.pingTimeout, 30000),
         };
 
         if (settings.forceWebSockets) {

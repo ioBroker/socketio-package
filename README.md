@@ -60,12 +60,18 @@ On some web-sockets clients, there is a performance problem with communication.
 Sometimes this issue is due to the fallback of socket.io communication on a long polling mechanism.
 You can set the option *Force Web-Sockets* to force using only web-sockets transport.
 
+The settings `pingInterval` and `pingTimeout` (in ms, default 120000 and 30000) define how fast a dead connection is detected.
+Smaller values detect a lost server faster (e.g., after a failover), but browsers throttle timers in background tabs. Values below 1000 ms are raised to 1000 ms.
+
 <!--
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+- (@GermanBluefox) Made socket.io `pingInterval`/`pingTimeout` configurable via settings (defaults unchanged: 120000/30000 ms); fixed swapped fallback values (#25)
+
 ### 8.1.4 (2026-11-28)
 - (@Brainbug01) Fixed: a socket.io login with `?user=…&pass=…` did not set the permissions and the secure flag of the socket. If the browser also sent a session cookie without a logged-in user (e.g. with basic authentication of the web adapter) or of an expired session, every command failed with `No permission for ""`. The password is no longer logged, not even partially
 
