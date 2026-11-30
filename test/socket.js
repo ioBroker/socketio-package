@@ -115,6 +115,27 @@ describe('IOSocketClass', () => {
             strictEqual(engine().pingTimeout, 30000);
         });
 
+        it('takes the ping intervals from the settings', () => {
+            start({ pingInterval: 10000, pingTimeout: '5000' });
+
+            strictEqual(engine().pingInterval, 10000);
+            strictEqual(engine().pingTimeout, 5000);
+        });
+
+        it('falls back to the default ping intervals for invalid values', () => {
+            start({ pingInterval: 'abc', pingTimeout: 0 });
+
+            strictEqual(engine().pingInterval, 120000);
+            strictEqual(engine().pingTimeout, 30000);
+        });
+
+        it('raises too small ping intervals to 1 second', () => {
+            start({ pingInterval: 10, pingTimeout: '500' });
+
+            strictEqual(engine().pingInterval, 1000);
+            strictEqual(engine().pingTimeout, 1000);
+        });
+
         it('raises the message size limit to 200 MB', () => {
             // a vis project or a file upload is sent through the socket in one message
             start();

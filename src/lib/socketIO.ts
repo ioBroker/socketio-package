@@ -478,8 +478,8 @@ export class SocketIO extends SocketCommon {
         };
 
         socketOptions ||= {
-            pingTimeout: 120000,
-            pingInterval: 30000,
+            pingInterval: 120000,
+            pingTimeout: 30000,
         };
         path.resolve = pathResolveHooked; // hook path.resolve
 

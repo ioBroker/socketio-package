@@ -993,8 +993,8 @@ describe('SocketIO', () => {
         it('falls back to its own ping settings when the caller has none', () => {
             const { options } = startWithFakeClass();
 
-            strictEqual(options.pingInterval, 30000);
-            strictEqual(options.pingTimeout, 120000);
+            strictEqual(options.pingInterval, 120000);
+            strictEqual(options.pingTimeout, 30000);
         });
 
         it('names the transport cookie the way both socket.io generations read it', () => {
