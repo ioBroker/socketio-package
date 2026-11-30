@@ -374,7 +374,32 @@ describe('integration', function () {
             strictEqual(String(event.args[0]), 'Invalid password or user name');
             strictEqual(client.connected, false);
             strictEqual(serverSockets().length, 0);
-            deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin']);
+            deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin. Wrong attempts: 1']);
+        });
+
+        it('lets a user with two-factor authentication in with a token, but not with the password alone', async () => {
+            const { port, store, adapter } = await startServer({ auth: true }, { auth: true });
+            adapter.externalAuthentication['system.user.admin'] = { totp: { secret: 'encrypted' } };
+
+            const withPassword = new TestClient(port, { query: { user: 'admin', pass: 'secret' } });
+            try {
+                const event = await withPassword.waitForEvent('error');
+                strictEqual(String(event.args[0]), 'Invalid password or user name');
+                strictEqual(withPassword.connected, false);
+                ok(adapter.logs.warn.some(text => text.includes('two-factor')));
+            } finally {
+                // `connect` below waits for a server socket of every client in `clients`
+                withPassword.close();
+            }
+
+            // the token comes from the login of web, which asked for the code
+            const token = createToken('admin');
+            store.sessions['a:token-2fa'] = token;
+            adapter.sessions['a:token-2fa'] = token;
+            const withToken = await connect(port, { cookie: 'access_token=token-2fa' });
+            const [error, acl] = await withToken.emit('getUserPermissions');
+            strictEqual(error, null);
+            strictEqual(acl.user, 'system.user.admin');
         });
 
         it('publishes only to the sockets of the authenticated clients', async () => {

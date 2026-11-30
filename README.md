@@ -71,6 +71,8 @@ Smaller values detect a lost server faster (e.g., after a failover), but browser
 ## Changelog
 ### **WORK IN PROGRESS**
 - (@GermanBluefox) Made socket.io `pingInterval`/`pingTimeout` configurable via settings (defaults unchanged: 120000/30000 ms); fixed swapped fallback values (#25)
+- (@GermanBluefox) Improved authentication
+- (@GermanBluefox) Updated packages
 
 ### 8.1.4 (2026-11-28)
 - (@Brainbug01) Fixed: a socket.io login with `?user=…&pass=…` did not set the permissions and the secure flag of the socket. If the browser also sent a session cookie without a logged-in user (e.g. with basic authentication of the web adapter) or of an expired session, every command failed with `No permission for ""`. The password is no longer logged, not even partially

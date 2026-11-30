@@ -240,7 +240,7 @@ describe('SocketIO', () => {
                     request: { _query: { user: 'admin', pass: 'secret' } },
                 });
 
-                deepStrictEqual(await getUser(io, socket), [null, 'admin', 0]);
+                deepStrictEqual(await getUser(io, socket), [null, 'system.user.admin', 0]);
                 deepStrictEqual(io.store.requested, [], 'the token must not be looked up');
                 ok(adapter.logs.debug.includes('Logged in: admin'));
             });
@@ -335,7 +335,7 @@ describe('SocketIO', () => {
                 const { io, adapter } = createResolver();
                 const socket = createFakeSocket('a', { request: { _query: { user: 'admin', pass: 'secret' } } });
 
-                deepStrictEqual(await getUser(io, socket), [null, 'admin', 0]);
+                deepStrictEqual(await getUser(io, socket), [null, 'system.user.admin', 0]);
                 ok(adapter.logs.debug.includes('Logged in: admin'));
             });
 
@@ -346,7 +346,27 @@ describe('SocketIO', () => {
                 deepStrictEqual(await getUser(io, socket), ['unknown user_']);
                 strictEqual(adapter.logs.warn.length, 1);
                 // not even a part of the password (like its first character or its length) may be logged
-                deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin']);
+                deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin. Wrong attempts: 1']);
+            });
+
+            it('refuses a user with two-factor authentication, because no code can be sent this way', async () => {
+                const { io, adapter } = createResolver();
+                adapter.externalAuthentication['system.user.admin'] = { totp: { secret: 'encrypted' } };
+                const socket = createFakeSocket('a', { request: { _query: { user: 'admin', pass: 'secret' } } });
+
+                deepStrictEqual(await getUser(io, socket), ['unknown user_']);
+                ok(adapter.logs.warn.some(text => text.includes('two-factor')));
+            });
+
+            it('refuses the right password after too many wrong ones', async () => {
+                const { io } = createResolver();
+                for (let i = 0; i < 5; i++) {
+                    const socket = createFakeSocket('a', { request: { _query: { user: 'admin', pass: 'wrong' } } });
+                    deepStrictEqual(await getUser(io, socket), ['unknown user_']);
+                }
+                const socket = createFakeSocket('a', { request: { _query: { user: 'admin', pass: 'secret' } } });
+
+                deepStrictEqual(await getUser(io, socket), ['unknown user_']);
             });
 
             it('needs both halves of the credentials', async () => {
@@ -681,6 +701,7 @@ describe('SocketIO', () => {
                 const requested = [];
                 const { middleware } = createAuthenticated({
                     adapterOverrides: {
+                        passwords: { admin: 'secret', max: 'secret' },
                         // like js-controller: the display name is resolved to the ID of the user object
                         checkPassword: (_user, _pass, cb) => setImmediate(() => cb(true, 'system.user.max')),
                         calculatePermissions: (user, _commands, cb) => {
@@ -758,7 +779,67 @@ describe('SocketIO', () => {
                 ok(error instanceof Error);
                 strictEqual(error.message, 'Invalid password or user name');
                 deepStrictEqual(socket.emittedNames(), [SocketCommon.COMMAND_RE_AUTHENTICATE]);
-                deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin']);
+                deepStrictEqual(adapter.logs.warn, ['Invalid password or user name: admin. Wrong attempts: 1']);
+            });
+
+            it('answers the password of a user with two-factor authentication like a wrong one', async () => {
+                // the client must not learn that the password was right; asked to re-authenticate, the page
+                // goes to the login form of web, which asks for the code
+                const { adapter, middleware } = createAuthenticated();
+                adapter.externalAuthentication['system.user.admin'] = { totp: { secret: 'encrypted' } };
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    request: { _query: { user: 'admin', pass: 'secret' } },
+                });
+
+                const error = await runMiddleware(middleware, socket);
+
+                ok(error instanceof Error);
+                strictEqual(error.message, 'Invalid password or user name');
+                deepStrictEqual(socket.emittedNames(), [SocketCommon.COMMAND_RE_AUTHENTICATE]);
+                strictEqual(socket._acl, undefined, 'the socket must get no permissions');
+                ok(adapter.logs.warn.some(text => text.includes('two-factor')));
+            });
+
+            it('checks the second factor of the user a display name belongs to', async () => {
+                const { adapter, middleware } = createAuthenticated({
+                    adapterOverrides: {
+                        passwords: { admin: 'secret', max: 'secret' },
+                        checkPassword: (user, pass, cb) =>
+                            setImmediate(() => cb(user === 'Max Mustermann' && pass === 'secret', 'system.user.max')),
+                    },
+                });
+                adapter.externalAuthentication['system.user.max'] = { totp: { secret: 'encrypted' } };
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    request: { _query: { user: 'Max Mustermann', pass: 'secret' } },
+                });
+
+                const error = await runMiddleware(middleware, socket);
+
+                ok(error instanceof Error);
+                strictEqual(socket._acl, undefined);
+            });
+
+            it('refuses the right password after too many wrong ones', async () => {
+                const { middleware } = createAuthenticated();
+                for (let i = 0; i < 5; i++) {
+                    const socket = createFakeSocket('a', {
+                        _acl: undefined,
+                        request: { _query: { user: 'admin', pass: 'wrong' } },
+                    });
+                    ok((await runMiddleware(middleware, socket)) instanceof Error);
+                }
+                const socket = createFakeSocket('a', {
+                    _acl: undefined,
+                    request: { _query: { user: 'admin', pass: 'secret' } },
+                });
+
+                const error = await runMiddleware(middleware, socket);
+
+                ok(error instanceof Error);
+                strictEqual(error.message, 'Invalid password or user name', 'the same answer as for a wrong password');
+                strictEqual(socket._acl, undefined);
             });
         });
     });

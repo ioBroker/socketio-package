@@ -131,7 +131,21 @@ function createMockAdapter(config = {}, overrides = {}) {
             setImmediate(() => cb(acl));
             return Promise.resolve(acl);
         },
-        getForeignObjectAsync: () => Promise.resolve(null),
+        /** `common.externalAuthentication` of users, keyed by user ID (two-factor authentication of webserver) */
+        externalAuthentication: {},
+        // only the users of `passwords` exist; the socket classes read them to check the second factor
+        getForeignObjectAsync: id => {
+            const name = id.startsWith('system.user.') ? id.substring('system.user.'.length) : '';
+            if (!name || !(name in adapter.passwords)) {
+                return Promise.resolve(null);
+            }
+            return Promise.resolve({
+                _id: id,
+                type: 'user',
+                common: { name, enabled: true, externalAuthentication: adapter.externalAuthentication[id] },
+                native: {},
+            });
+        },
         getForeignObject: (_id, options, cb) => setImmediate(() => (cb || options)(null, null)),
         getObjectView: (_design, _search, _params, options, cb) =>
             setImmediate(() => (cb || options)(null, { rows: [] })),

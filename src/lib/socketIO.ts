@@ -102,20 +102,18 @@ export class SocketIO extends SocketCommon {
                     }
                 });
             } else {
-                void this.adapter.checkPassword(
-                    socketIo.request._query.user,
-                    socketIo.request._query.pass,
-                    (res: boolean, userId?: string): void => {
-                        if (res) {
-                            this.adapter.log.debug(`Logged in: ${socketIo.request._query.user}`);
+                // `SocketCommon` refuses users with a second factor and blocks after too many wrong passwords;
+                // the log tells why, the client gets the same answer for every refusal
+                void this._checkPasswordLogin(socketIo.request._query.user, socketIo.request._query.pass).then(
+                    userId => {
+                        if (userId) {
                             // The ACL must be set here: without it `SocketCommon._initSocket` resolves the user
                             // a second time with `__getUserFromSocket`, where a session cookie of the browser
                             // wins over the credentials. If that session is gone, the socket ends up with an
                             // empty ACL and every command fails with `No permission for ""`.
-                            // `checkPassword` reports the ID it resolved the name to (it also accepts the display name)
-                            this.#grantPermissions(socketIo, userId || socketIo.request._query.user, next);
+                            // The ID is the one `checkPassword` resolved the name to (it also accepts the display name)
+                            this.#grantPermissions(socketIo, userId, next);
                         } else {
-                            this.adapter.log.warn(`Invalid password or user name: ${socketIo.request._query.user}`);
                             socketIo.emit(SocketCommon.COMMAND_RE_AUTHENTICATE);
                             next(new Error('Invalid password or user name'));
                         }
@@ -256,21 +254,13 @@ export class SocketIO extends SocketCommon {
 
                 if (user && pass) {
                     wait = true;
-                    void this.adapter.checkPassword(user, pass, (res: boolean): void => {
-                        if (res) {
-                            this.adapter.log.debug(`Logged in: ${user}`);
-                            if (typeof callback === 'function') {
-                                callback(null, user, 0);
-                            } else {
-                                this.adapter.log.warn('[_getUserFromSocket] Invalid callback');
-                            }
+                    void this._checkPasswordLogin(user, pass).then(userId => {
+                        if (typeof callback !== 'function') {
+                            this.adapter.log.warn('[_getUserFromSocket] Invalid callback');
+                        } else if (userId) {
+                            callback(null, userId, 0);
                         } else {
-                            this.adapter.log.warn(`Invalid password or user name: ${user}`);
-                            if (typeof callback === 'function') {
-                                callback('unknown user_');
-                            } else {
-                                this.adapter.log.warn('[_getUserFromSocket] Invalid callback');
-                            }
+                            callback('unknown user_');
                         }
                     });
                 }
