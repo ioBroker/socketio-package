@@ -69,7 +69,7 @@ Smaller values detect a lost server faster (e.g., after a failover), but browser
 -->
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 8.2.0 (2026-11-30)
 - (@GermanBluefox) Made socket.io `pingInterval`/`pingTimeout` configurable via settings (defaults unchanged: 120000/30000 ms); fixed swapped fallback values (#25)
 - (@GermanBluefox) Improved authentication
 - (@GermanBluefox) Updated packages
